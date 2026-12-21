@@ -9,13 +9,18 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image as PILImage, ImageOps
+from pydantic import StrictBool
 
 try:
     from mcp.server.fastmcp import FastMCP, Image
 except (ImportError, ModuleNotFoundError):
     from mcp.server.mcpserver import MCPServer as FastMCP, Image
 
-from ebteqdesk_grok_mcp.client import EbteqdeskClient
+from ebteqdesk_grok_mcp.client import (
+    EbteqdeskClient,
+    normalize_contacts_response,
+    normalize_ticket_response,
+)
 from ebteqdesk_grok_mcp.config import Settings, load_settings, resolve_upload_path
 
 logger = logging.getLogger(__name__)
@@ -136,15 +141,28 @@ def create_server(settings: Settings | None = None, client: EbteqdeskClient | No
     # 2. search_contacts
     # -------------------------------------------------------------------------
     @mcp.tool()
-    async def search_contacts(query: str, limit: int = 8) -> dict[str, Any]:
+    async def search_contacts(
+        query: str,
+        limit: int = 8,
+        include_test_accounts: StrictBool = False,
+    ) -> dict[str, Any]:
         """Search customer contacts across brands by email, name, or phone.
+
+        Test accounts are excluded by default (`include_test_accounts=False`).
+        Each returned contact includes `is_test_account: bool` (defaults to
+        `False` if omitted by older servers).
 
         Args:
             query: Search query string (minimum 3 characters).
             limit: Maximum number of contact results to return (1-8, default 8).
+            include_test_accounts: Whether to include test-account contacts (default False).
         """
-        data = await server_client.search_contacts(query, limit=limit)
-        return sanitize_untrusted_content(data)
+        data = await server_client.search_contacts(
+            query,
+            limit=limit,
+            include_test_accounts=include_test_accounts,
+        )
+        return sanitize_untrusted_content(normalize_contacts_response(data))
 
     # -------------------------------------------------------------------------
     # 3. get_ticket_options
@@ -207,7 +225,7 @@ def create_server(settings: Settings | None = None, client: EbteqdeskClient | No
             status=status,
             idempotency_key=idempotency_key,
         )
-        return sanitize_untrusted_content(data)
+        return sanitize_untrusted_content(normalize_ticket_response(data))
 
     # -------------------------------------------------------------------------
     # 5. attach_file_to_ticket
@@ -244,12 +262,15 @@ def create_server(settings: Settings | None = None, client: EbteqdeskClient | No
     async def get_ticket(ticket_id: int | str, thread_limit: int | None = None) -> dict[str, Any]:
         """Fetch ticket details including metadata and chronological conversation thread.
 
+        When a `requester` (or `contact`) block is present on the ticket, it includes
+        `is_test_account: bool` (defaults to `False` if omitted by older servers).
+
         Args:
             ticket_id: Numeric ticket ID.
             thread_limit: Max number of newest conversation messages to retrieve.
         """
         data = await server_client.get_ticket(ticket_id=ticket_id, thread_limit=thread_limit)
-        return sanitize_untrusted_content(data)
+        return sanitize_untrusted_content(normalize_ticket_response(data))
 
     # -------------------------------------------------------------------------
     # 7. list_tickets
@@ -262,13 +283,16 @@ def create_server(settings: Settings | None = None, client: EbteqdeskClient | No
     ) -> dict[str, Any]:
         """List tickets assigned to the current user or entire account.
 
+        When a `requester` (or `contact`) block is present on a ticket, it includes
+        `is_test_account: bool` (defaults to `False` if omitted by older servers).
+
         Args:
             page: 1-based pagination page number.
             per_page: Number of items per page (1-20, default 20).
             scope: Filter scope: 'mine' (default, assigned to token owner) or 'all' (account-wide).
         """
         data = await server_client.list_tickets(page=page, per_page=per_page, scope=scope)
-        return sanitize_untrusted_content(data)
+        return sanitize_untrusted_content(normalize_ticket_response(data))
 
     # -------------------------------------------------------------------------
     # 8. create_todo

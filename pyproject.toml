@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ebteqdesk-grok-mcp"
-version = "0.1.0"
+version = "0.2.0"
 description = "Dedicated Ebteqdesk MCP server for Grok Bot support automation and To-Do Kanban workflows"
 readme = "README.md"
 requires-python = ">=3.10"
