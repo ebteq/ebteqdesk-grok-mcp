@@ -1,6 +1,6 @@
 """ebteqdesk-grok-mcp: Dedicated Ebteqdesk MCP server for Grok Bot support automation."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from ebteqdesk_grok_mcp.client import EbteqdeskClient
 from ebteqdesk_grok_mcp.config import Settings, load_settings, resolve_upload_path

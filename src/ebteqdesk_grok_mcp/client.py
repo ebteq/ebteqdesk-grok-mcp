@@ -29,6 +29,52 @@ MAX_DIRECT_UPLOAD_SIZE = 20 * 1024 * 1024  # 20MB
 MAX_PRESIGNED_UPLOAD_SIZE = 500 * 1024 * 1024  # 500MB
 
 
+def normalize_contact(contact: dict[str, Any]) -> dict[str, Any]:
+    """Ensure a contact payload always exposes a boolean `is_test_account` field."""
+    normalized = dict(contact)
+    normalized["is_test_account"] = bool(normalized.get("is_test_account", False))
+    return normalized
+
+
+def normalize_contacts_response(payload: dict[str, Any]) -> dict[str, Any]:
+    """Normalize contact search payloads so every contact exposes `is_test_account: bool`."""
+    if not isinstance(payload, dict):
+        return payload
+    result = dict(payload)
+    data = result.get("data")
+    if isinstance(data, list):
+        result["data"] = [
+            normalize_contact(item) if isinstance(item, dict) else item
+            for item in data
+        ]
+    return result
+
+
+def normalize_ticket(ticket: dict[str, Any]) -> dict[str, Any]:
+    """Normalize a ticket payload so any nested `contact` block exposes `is_test_account: bool`."""
+    normalized = dict(ticket)
+    contact = normalized.get("contact")
+    if isinstance(contact, dict):
+        normalized["contact"] = normalize_contact(contact)
+    return normalized
+
+
+def normalize_ticket_response(payload: dict[str, Any]) -> dict[str, Any]:
+    """Normalize single-ticket or paginated-ticket responses for `contact.is_test_account`."""
+    if not isinstance(payload, dict):
+        return payload
+    result = dict(payload)
+    data = result.get("data")
+    if isinstance(data, dict):
+        result["data"] = normalize_ticket(data)
+    elif isinstance(data, list):
+        result["data"] = [
+            normalize_ticket(item) if isinstance(item, dict) else item
+            for item in data
+        ]
+    return result
+
+
 class EbteqdeskClient:
     """Asynchronous client interacting with the Ebteqdesk API v1."""
 
@@ -41,7 +87,7 @@ class EbteqdeskClient:
             headers={
                 "Authorization": f"Bearer {settings.api_token}",
                 "Accept": "application/json",
-                "User-Agent": "ebteqdesk-grok-mcp/0.1.0",
+                "User-Agent": "ebteqdesk-grok-mcp/0.2.0",
             },
             follow_redirects=True,
         )
@@ -127,11 +173,27 @@ class EbteqdeskClient:
         resp = await self._request("GET", "/api/v1/user")
         return resp.json()
 
-    async def search_contacts(self, search: str, limit: int = 8) -> dict[str, Any]:
-        """GET /api/v1/contacts — Search contacts across brands."""
+    async def search_contacts(
+        self,
+        search: str,
+        limit: int = 8,
+        include_test_accounts: bool = False,
+    ) -> dict[str, Any]:
+        """GET /api/v1/contacts — Search contacts across brands.
+
+        Test accounts are excluded server-side by default (`include_test_accounts=False`).
+        Pass `include_test_accounts=True` to include test accounts in results.
+        """
+        if not isinstance(include_test_accounts, bool):
+            raise ValueError(
+                f"include_test_accounts must be a boolean, got {type(include_test_accounts).__name__}"
+            )
         clean_limit = min(max(int(limit), 1), 8)
-        resp = await self._request("GET", "/api/v1/contacts", params={"search": search, "limit": clean_limit})
-        return resp.json()
+        params: dict[str, Any] = {"search": search, "limit": clean_limit}
+        if include_test_accounts:
+            params["include_test_accounts"] = "true"
+        resp = await self._request("GET", "/api/v1/contacts", params=params)
+        return normalize_contacts_response(resp.json())
 
     async def get_ticket_options(self) -> dict[str, Any]:
         """GET /api/v1/ticket-options — Retrieve dropdown choices and options."""
@@ -271,7 +333,7 @@ class EbteqdeskClient:
             params["thread_limit"] = thread_limit
 
         resp = await self._request("GET", f"/api/v1/tickets/{ticket_id}", params=params)
-        return resp.json()
+        return normalize_ticket_response(resp.json())
 
     async def list_tickets(
         self,
@@ -286,7 +348,7 @@ class EbteqdeskClient:
             "scope": scope,
         }
         resp = await self._request("GET", "/api/v1/tickets", params=params)
-        return resp.json()
+        return normalize_ticket_response(resp.json())
 
     # =========================================================================
     # 3. To-Do Kanban API

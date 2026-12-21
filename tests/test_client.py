@@ -57,7 +57,7 @@ async def test_whoami(sample_settings: Settings, base_url: str) -> None:
 
 @pytest.mark.asyncio
 async def test_search_contacts(sample_settings: Settings, base_url: str) -> None:
-    """Test searching customer contacts."""
+    """Test searching customer contacts excludes test accounts by default and normalizes is_test_account."""
     async with respx.mock(base_url=base_url) as respx_mock:
         route = respx_mock.get("/api/v1/contacts").respond(
             200,
@@ -70,8 +70,133 @@ async def test_search_contacts(sample_settings: Settings, base_url: str) -> None
         assert route.called
         assert route.calls.last.request.url.params["search"] == "Jane"
         assert route.calls.last.request.url.params["limit"] == "5"
+        assert "include_test_accounts" not in route.calls.last.request.url.params
         assert len(resp["data"]) == 1
         assert resp["data"][0]["name"] == "Jane Doe"
+        assert resp["data"][0]["is_test_account"] is False
+
+
+@pytest.mark.asyncio
+async def test_search_contacts_include_test_accounts_true(sample_settings: Settings, base_url: str) -> None:
+    """Test include_test_accounts=True is forwarded and preserves boolean is_test_account."""
+    async with respx.mock(base_url=base_url) as respx_mock:
+        route = respx_mock.get("/api/v1/contacts").respond(
+            200,
+            json={
+                "data": [
+                    {"id": 101, "name": "Jane Doe", "email": "jane@example.com", "is_test_account": False},
+                    {"id": 102, "name": "QA Bot", "email": "qa@example.com", "is_test_account": True},
+                ]
+            },
+        )
+
+        async with EbteqdeskClient(sample_settings) as client:
+            resp = await client.search_contacts("example.com", include_test_accounts=True)
+
+        assert route.called
+        assert route.calls.last.request.url.params["include_test_accounts"] == "true"
+        assert resp["data"][0]["is_test_account"] is False
+        assert resp["data"][1]["is_test_account"] is True
+
+
+@pytest.mark.asyncio
+async def test_search_contacts_include_test_accounts_false_omits_param(
+    sample_settings: Settings, base_url: str
+) -> None:
+    """Test explicit include_test_accounts=False does not enable test accounts."""
+    async with respx.mock(base_url=base_url) as respx_mock:
+        route = respx_mock.get("/api/v1/contacts").respond(200, json={"data": []})
+
+        async with EbteqdeskClient(sample_settings) as client:
+            await client.search_contacts("Jane", include_test_accounts=False)
+
+        assert route.called
+        assert "include_test_accounts" not in route.calls.last.request.url.params
+
+
+@pytest.mark.parametrize("bad_value", ["false", "true", 1, 0, None])
+@pytest.mark.asyncio
+async def test_search_contacts_non_bool_include_test_accounts_fails_fast(
+    sample_settings: Settings, base_url: str, bad_value: object
+) -> None:
+    """Test non-bool include_test_accounts values fail fast before making an HTTP request."""
+    async with respx.mock(base_url=base_url, assert_all_called=False) as respx_mock:
+        route = respx_mock.get("/api/v1/contacts").respond(200, json={"data": []})
+
+        async with EbteqdeskClient(sample_settings) as client:
+            with pytest.raises(ValueError, match="include_test_accounts must be a boolean"):
+                await client.search_contacts("Jane", include_test_accounts=bad_value)  # type: ignore[arg-type]
+
+        assert not route.called
+
+
+@pytest.mark.asyncio
+async def test_get_ticket_normalizes_contact_is_test_account(sample_settings: Settings, base_url: str) -> None:
+    """Test get_ticket surfaces contact.is_test_account and defaults missing field to False."""
+    async with respx.mock(base_url=base_url) as respx_mock:
+        respx_mock.get("/api/v1/tickets/42").respond(
+            200,
+            json={
+                "data": {
+                    "id": 42,
+                    "subject": "Test ticket",
+                    "contact": {"id": 102, "name": "QA Bot", "is_test_account": True},
+                }
+            },
+        )
+        respx_mock.get("/api/v1/tickets/43").respond(
+            200,
+            json={
+                "data": {
+                    "id": 43,
+                    "subject": "Legacy server ticket",
+                    "contact": {"id": 103, "name": "Legacy Contact"},
+                }
+            },
+        )
+
+        async with EbteqdeskClient(sample_settings) as client:
+            resp_test = await client.get_ticket(42)
+            resp_legacy = await client.get_ticket(43)
+
+        assert resp_test["data"]["contact"]["is_test_account"] is True
+        assert resp_legacy["data"]["contact"]["is_test_account"] is False
+
+
+@pytest.mark.asyncio
+async def test_list_tickets_normalizes_contact_is_test_account(sample_settings: Settings, base_url: str) -> None:
+    """Test list_tickets surfaces contact.is_test_account across tickets including legacy/null contacts."""
+    async with respx.mock(base_url=base_url) as respx_mock:
+        respx_mock.get("/api/v1/tickets").respond(
+            200,
+            json={
+                "data": [
+                    {
+                        "id": 1,
+                        "subject": "From test account",
+                        "contact": {"id": 10, "name": "Test User", "is_test_account": True},
+                    },
+                    {
+                        "id": 2,
+                        "subject": "From legacy server",
+                        "contact": {"id": 11, "name": "Real User"},
+                    },
+                    {
+                        "id": 3,
+                        "subject": "No contact",
+                        "contact": None,
+                    },
+                ],
+                "meta": {"current_page": 1, "total": 3},
+            },
+        )
+
+        async with EbteqdeskClient(sample_settings) as client:
+            resp = await client.list_tickets()
+
+        assert resp["data"][0]["contact"]["is_test_account"] is True
+        assert resp["data"][1]["contact"]["is_test_account"] is False
+        assert resp["data"][2]["contact"] is None
 
 
 @pytest.mark.asyncio
