@@ -31,8 +31,8 @@ Dedicated Python MCP (Model Context Protocol) server for Ebteqdesk, designed for
 | `get_ticket_options` | `ticket:read` | Retrieve ticket types, sources, groups, agents, and priorities vocabulary. |
 | `create_ticket` | `ticket:write` | Open a new support ticket with subject, body, requester/contact, group, and priority. |
 | `attach_file_to_ticket` | `ticket:write` | Attach a file from the upload root to a ticket (<= 20MB multipart, > 20MB up to 500MB presigned). |
-| `get_ticket` | `ticket:read` | Fetch full ticket metadata (including `contact.is_test_account: bool` when present) and conversation history with optional `thread_limit`. |
-| `list_tickets` | `ticket:read` | List paginated tickets assigned to user (`scope="mine"`) or account (`scope="all"`), surfacing `contact.is_test_account: bool` on each ticket contact block. |
+| `get_ticket` | `ticket:read` | Fetch full ticket metadata (including `requester.is_test_account: bool`, and `contact` if present) and conversation history with optional `thread_limit`. |
+| `list_tickets` | `ticket:read` | List paginated tickets assigned to user (`scope="mine"`) or account (`scope="all"`), surfacing `requester.is_test_account: bool` (and `contact` if present) on each ticket. |
 | `create_todo` | `todo:write` | Create a new Kanban To-Do card with title, description, status, priority, and labels. |
 | `attach_screenshot_to_todo` | `todo:write` | Attach a screenshot/file from the upload root to a To-Do card or specific comment. |
 | `list_todos` | `todo:read` | List To-Do cards with optional filtering by status, tag label, or text search. |

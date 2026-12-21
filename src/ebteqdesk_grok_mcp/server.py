@@ -225,7 +225,7 @@ def create_server(settings: Settings | None = None, client: EbteqdeskClient | No
             status=status,
             idempotency_key=idempotency_key,
         )
-        return sanitize_untrusted_content(data)
+        return sanitize_untrusted_content(normalize_ticket_response(data))
 
     # -------------------------------------------------------------------------
     # 5. attach_file_to_ticket
@@ -262,7 +262,7 @@ def create_server(settings: Settings | None = None, client: EbteqdeskClient | No
     async def get_ticket(ticket_id: int | str, thread_limit: int | None = None) -> dict[str, Any]:
         """Fetch ticket details including metadata and chronological conversation thread.
 
-        When a `contact` block is present on the ticket, it includes
+        When a `requester` (or `contact`) block is present on the ticket, it includes
         `is_test_account: bool` (defaults to `False` if omitted by older servers).
 
         Args:
@@ -283,7 +283,7 @@ def create_server(settings: Settings | None = None, client: EbteqdeskClient | No
     ) -> dict[str, Any]:
         """List tickets assigned to the current user or entire account.
 
-        When a `contact` block is present on a ticket, it includes
+        When a `requester` (or `contact`) block is present on a ticket, it includes
         `is_test_account: bool` (defaults to `False` if omitted by older servers).
 
         Args:

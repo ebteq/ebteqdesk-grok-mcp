@@ -51,16 +51,17 @@ def normalize_contacts_response(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def normalize_ticket(ticket: dict[str, Any]) -> dict[str, Any]:
-    """Normalize a ticket payload so any nested `contact` block exposes `is_test_account: bool`."""
+    """Normalize a ticket payload so nested `requester` and `contact` blocks expose `is_test_account: bool`."""
     normalized = dict(ticket)
-    contact = normalized.get("contact")
-    if isinstance(contact, dict):
-        normalized["contact"] = normalize_contact(contact)
+    for key in ("requester", "contact"):
+        block = normalized.get(key)
+        if isinstance(block, dict):
+            normalized[key] = normalize_contact(block)
     return normalized
 
 
 def normalize_ticket_response(payload: dict[str, Any]) -> dict[str, Any]:
-    """Normalize single-ticket or paginated-ticket responses for `contact.is_test_account`."""
+    """Normalize single-ticket or paginated-ticket responses for `requester`/`contact` `is_test_account`."""
     if not isinstance(payload, dict):
         return payload
     result = dict(payload)
@@ -250,7 +251,7 @@ class EbteqdeskClient:
         }
 
         resp = await self._request("POST", "/api/v1/tickets", json=payload, headers=headers)
-        return resp.json()
+        return normalize_ticket_response(resp.json())
 
     async def attach_file_to_ticket(
         self,

@@ -132,7 +132,7 @@ async def test_search_contacts_non_bool_include_test_accounts_fails_fast(
 
 @pytest.mark.asyncio
 async def test_get_ticket_normalizes_contact_is_test_account(sample_settings: Settings, base_url: str) -> None:
-    """Test get_ticket surfaces contact.is_test_account and defaults missing field to False."""
+    """Test get_ticket surfaces requester/contact is_test_account and defaults missing field to False."""
     async with respx.mock(base_url=base_url) as respx_mock:
         respx_mock.get("/api/v1/tickets/42").respond(
             200,
@@ -140,6 +140,7 @@ async def test_get_ticket_normalizes_contact_is_test_account(sample_settings: Se
                 "data": {
                     "id": 42,
                     "subject": "Test ticket",
+                    "requester": {"id": 102, "name": "QA Bot", "is_test_account": True},
                     "contact": {"id": 102, "name": "QA Bot", "is_test_account": True},
                 }
             },
@@ -150,6 +151,7 @@ async def test_get_ticket_normalizes_contact_is_test_account(sample_settings: Se
                 "data": {
                     "id": 43,
                     "subject": "Legacy server ticket",
+                    "requester": {"id": 103, "name": "Legacy Requester"},
                     "contact": {"id": 103, "name": "Legacy Contact"},
                 }
             },
@@ -159,13 +161,15 @@ async def test_get_ticket_normalizes_contact_is_test_account(sample_settings: Se
             resp_test = await client.get_ticket(42)
             resp_legacy = await client.get_ticket(43)
 
+        assert resp_test["data"]["requester"]["is_test_account"] is True
         assert resp_test["data"]["contact"]["is_test_account"] is True
+        assert resp_legacy["data"]["requester"]["is_test_account"] is False
         assert resp_legacy["data"]["contact"]["is_test_account"] is False
 
 
 @pytest.mark.asyncio
 async def test_list_tickets_normalizes_contact_is_test_account(sample_settings: Settings, base_url: str) -> None:
-    """Test list_tickets surfaces contact.is_test_account across tickets including legacy/null contacts."""
+    """Test list_tickets surfaces requester/contact is_test_account across tickets including legacy/null blocks."""
     async with respx.mock(base_url=base_url) as respx_mock:
         respx_mock.get("/api/v1/tickets").respond(
             200,
@@ -174,16 +178,19 @@ async def test_list_tickets_normalizes_contact_is_test_account(sample_settings: 
                     {
                         "id": 1,
                         "subject": "From test account",
+                        "requester": {"id": 10, "name": "Test User", "is_test_account": True},
                         "contact": {"id": 10, "name": "Test User", "is_test_account": True},
                     },
                     {
                         "id": 2,
                         "subject": "From legacy server",
+                        "requester": {"id": 11, "name": "Real User"},
                         "contact": {"id": 11, "name": "Real User"},
                     },
                     {
                         "id": 3,
-                        "subject": "No contact",
+                        "subject": "No requester or contact",
+                        "requester": None,
                         "contact": None,
                     },
                 ],
@@ -194,9 +201,35 @@ async def test_list_tickets_normalizes_contact_is_test_account(sample_settings: 
         async with EbteqdeskClient(sample_settings) as client:
             resp = await client.list_tickets()
 
+        assert resp["data"][0]["requester"]["is_test_account"] is True
         assert resp["data"][0]["contact"]["is_test_account"] is True
+        assert resp["data"][1]["requester"]["is_test_account"] is False
         assert resp["data"][1]["contact"]["is_test_account"] is False
+        assert resp["data"][2]["requester"] is None
         assert resp["data"][2]["contact"] is None
+
+
+@pytest.mark.asyncio
+async def test_create_ticket_normalizes_requester_is_test_account(
+    sample_settings: Settings, base_url: str
+) -> None:
+    """Test create_ticket normalizes requester.is_test_account (present and omitted)."""
+    async with respx.mock(base_url=base_url) as respx_mock:
+        respx_mock.post("/api/v1/tickets").respond(
+            201,
+            json={
+                "data": {
+                    "id": 44,
+                    "subject": "Created ticket",
+                    "requester": {"id": 104, "name": "Legacy Requester"},
+                }
+            },
+        )
+
+        async with EbteqdeskClient(sample_settings) as client:
+            resp = await client.create_ticket(subject="Created ticket", body="Details")
+
+        assert resp["data"]["requester"]["is_test_account"] is False
 
 
 @pytest.mark.asyncio
